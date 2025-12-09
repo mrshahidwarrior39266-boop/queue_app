@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard</title>
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #111827; color: white; margin: 0; padding: 20px; text-align: center; }
+        .dashboard { max-width: 600px; margin: 0 auto; }
+        
+        /* Stats & Hero */
+        .top-bar { display: flex; justify-content: space-between; background: #1F2937; padding: 15px; border-radius: 12px; margin-bottom: 20px; color: #9CA3AF; }
+        .stat-val { color: white; font-weight: bold; }
+        .hero-card { background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%); padding: 30px; border-radius: 20px; margin-bottom: 25px; }
+        .hero-name { font-size: 32px; font-weight: 800; margin: 10px 0; }
+        .hero-token { background: rgba(255,255,255,0.2); padding: 5px 15px; border-radius: 20px; font-weight: 600; }
+        
+        /* Buttons */
+        .big-btn { width: 100%; padding: 20px; font-size: 20px; font-weight: 700; background-color: #10B981; color: white; border: none; border-radius: 16px; cursor: pointer; margin-bottom: 30px; }
+        
+        /* CONTROL PANEL STYLES */
+        .control-panel { background: #1F2937; padding: 20px; border-radius: 16px; text-align: left; margin-top: 30px; border: 1px solid #374151; }
+        .control-header { color: #9CA3AF; text-transform: uppercase; font-size: 12px; margin-bottom: 15px; display: block; letter-spacing: 1px; }
+        
+        .control-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px solid #374151; }
+        .control-row:last-child { border-bottom: none; }
+        
+        .btn-small { padding: 8px 15px; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; }
+        .btn-stop { background: #F59E0B; color: black; } /* Yellow/Orange */
+        .btn-start { background: #10B981; color: white; } /* Green */
+        .btn-reset { background: #EF4444; color: white; } /* Red */
+        
+        .input-limit { background: #374151; border: none; color: white; padding: 8px; border-radius: 6px; width: 60px; text-align: center; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div class="dashboard">
+        <div class="top-bar">
+            <span>Limit: <span id="limitDisplay">--</span></span>
+            <span>In Queue: <span id="qCount" class="stat-val">0</span></span>
+        </div>
+
+        <div id="hero-area" class="hero-card">
+            <h1 class="hero-name">Loading...</h1>
+        </div>
+
+        <button class="big-btn" onclick="markComplete()">✅ Mark Done</button>
+
+        <div class="control-panel">
+            <span class="control-header">System Controls</span>
+            
+            <div class="control-row">
+                <span>Queue Status</span>
+                <button id="toggleBtn" class="btn-small btn-stop" onclick="toggleQueue()">PAUSE QUEUE</button>
+            </div>
+
+            <div class="control-row">
+                <span>Max Users Limit</span>
+                <div>
+                    <input type="number" id="limitInput" class="input-limit" value="50">
+                    <button class="btn-small" style="background:#4B5563; color:white;" onclick="setLimit()">Set</button>
+                </div>
+            </div>
+
+            <div class="control-row">
+                <span style="color:#EF4444">Danger Zone</span>
+                <button class="btn-small btn-reset" onclick="resetSystem()">RESET ALL DATA</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- EXISTING LOGIC ---
+        async function loadStats() {
+            const res = await fetch('/api/status');
+            const data = await res.json();
+            
+            document.getElementById('qCount').innerText = data.total_in_queue;
+            document.getElementById('limitDisplay').innerText = data.limit;
+            
+            // Update Toggle Button Text based on server status
+            const toggleBtn = document.getElementById('toggleBtn');
+            if (data.is_active) {
+                toggleBtn.innerText = "PAUSE QUEUE";
+                toggleBtn.className = "btn-small btn-stop"; // Yellow
+            } else {
+                toggleBtn.innerText = "RESUME QUEUE";
+                toggleBtn.className = "btn-small btn-start"; // Green
+            }
+
+            // Update Hero Card
+            const activeUser = data.current_batch.find(u => u.status !== 'completed');
+            const hero = document.getElementById('hero-area');
+            if(activeUser) {
+                hero.innerHTML = `<span class="hero-token">Now Serving</span><h1 class="hero-name">${activeUser.name}</h1><span>Token #${activeUser.id}</span>`;
+            } else {
+                hero.innerHTML = `<h1 class="hero-name">Waiting...</h1>`;
+            }
+        }
+
+        async function markComplete() {
+            const res = await fetch('/api/complete', { method: 'POST' });
+            const data = await res.json();
+            if(data.message.includes("ALERT")) alert("⚠️ Warn next batch!");
+            loadStats();
+        }
+
+        // --- NEW CONTROL FUNCTIONS ---
+
+        async function toggleQueue() {
+            const res = await fetch('/api/control', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ action: 'toggle_active' })
+            });
+            loadStats();
+        }
+
+        async function setLimit() {
+            const val = document.getElementById('limitInput').value;
+            await fetch('/api/control', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ action: 'set_limit', value: val })
+            });
+            alert("Limit updated!");
+            loadStats();
+        }
+
+        async function resetSystem() {
+            if(confirm("⚠️ ARE YOU SURE?\nThis will delete all users and reset the queue.")) {
+                await fetch('/api/control', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ action: 'reset' })
+                });
+                alert("System Reset.");
+                loadStats();
+            }
+        }
+
+        setInterval(loadStats, 3000);
+        loadStats();
+    </script>
+</body>
+</html>

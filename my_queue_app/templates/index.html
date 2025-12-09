@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Queue Check-in</title>
+    <style>
+        :root {
+            --primary: #4F46E5; /* Indigo */
+            --bg: #F3F4F6;
+            --card-bg: #ffffff;
+            --text-main: #1F2937;
+            --text-sub: #6B7280;
+            --accent: #10B981; /* Green */
+            --error: #EF4444;   /* Red */
+        }
+
+        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background-color: var(--bg); margin: 0; padding: 0; color: var(--text-main); }
+        
+        /* Header */
+        .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 30px 20px; text-align: center; border-bottom-left-radius: 20px; border-bottom-right-radius: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .header h1 { margin: 0; font-size: 24px; font-weight: 700; }
+        .header p { margin: 5px 0 0; opacity: 0.9; font-size: 14px; }
+
+        .container { max-width: 500px; margin: -20px auto 0; padding: 0 20px; }
+
+        /* Card Styles */
+        .card { background: var(--card-bg); border-radius: 16px; padding: 25px; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); margin-bottom: 20px; }
+        
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; font-size: 12px; font-weight: 600; color: var(--text-sub); margin-bottom: 5px; text-transform: uppercase; letter-spacing: 0.5px; }
+        input { width: 100%; padding: 12px; border: 2px solid #E5E7EB; border-radius: 8px; font-size: 16px; outline: none; transition: 0.2s; box-sizing: border-box; }
+        input:focus { border-color: var(--primary); }
+
+        button { width: 100%; background-color: var(--primary); color: white; border: none; padding: 15px; font-size: 16px; font-weight: 600; border-radius: 10px; cursor: pointer; transition: transform 0.1s; box-shadow: 0 4px 6px rgba(79, 70, 229, 0.3); }
+        button:active { transform: scale(0.98); }
+        button:disabled { background-color: #9CA3AF; cursor: not-allowed; }
+
+        /* Token Display */
+        #msg { text-align: center; margin-top: 15px; font-size: 14px; line-height: 1.5; color: var(--text-sub); }
+        .token-badge { background: #ECFDF5; color: #059669; padding: 5px 10px; border-radius: 20px; font-weight: bold; border: 1px solid #10B981; }
+
+        /* List Styling */
+        .status-header { font-size: 18px; font-weight: 700; margin-bottom: 15px; display: flex; align-items: center; }
+        .status-header span { background: #E0E7FF; color: var(--primary); font-size: 12px; padding: 2px 8px; border-radius: 10px; margin-left: 10px; }
+        
+        ul { list-style: none; padding: 0; margin: 0; }
+        li { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #F3F4F6; }
+        li:last-child { border-bottom: none; }
+        
+        .user-row { display: flex; align-items: center; gap: 10px; }
+        .token-circle { width: 30px; height: 30px; background: #E5E7EB; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: bold; color: var(--text-sub); }
+        .active-token { background: var(--primary); color: white; }
+        
+        .status-tag { font-size: 12px; font-weight: 600; }
+        .tag-waiting { color: #D97706; }
+        .tag-serving { color: var(--primary); }
+        .tag-done { color: #9CA3AF; text-decoration: line-through; }
+        
+        /* Status Banner (Open/Closed) */
+        .system-status { text-align: center; padding: 10px; margin-bottom: 10px; border-radius: 8px; font-weight: bold; font-size: 14px; display: none;}
+        .status-closed { background-color: #FEE2E2; color: #DC2626; display: block; }
+
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>Queue Manager</h1>
+        <p>Enter your details to join the line</p>
+    </div>
+
+    <div class="container">
+        
+        <div class="card">
+            <div id="closedBanner" class="system-status status-closed" style="display:none;">
+                ⚠️ Registration is currently PAUSED
+            </div>
+
+            <div class="form-group">
+                <label>Full Name</label>
+                <input type="text" id="name" placeholder="John Doe">
+            </div>
+            <div class="form-group">
+                <label>Mobile Number</label>
+                <input type="tel" id="phone" placeholder="123 456 7890">
+            </div>
+            <button id="regBtn" onclick="register()">Get My Token</button>
+            <div id="msg"></div>
+        </div>
+
+        <div class="card">
+            <div id="statusBoard">
+                <p style="text-align: center; color: #9CA3AF;">Loading status...</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- REGISTER FUNCTION ---
+        async function register() {
+            const name = document.getElementById('name').value;
+            const phone = document.getElementById('phone').value;
+            const btn = document.getElementById('regBtn');
+
+            if(!name || !phone) return alert("Please fill all fields");
+
+            // UI Feedback
+            btn.innerText = "Processing...";
+            btn.disabled = true;
+            
+            try {
+                const res = await fetch('/api/register', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({name, phone})
+                });
+                const data = await res.json();
+                
+                // --- HANDLE ERRORS (Queue Full or Paused) ---
+                if(data.status === 'error') {
+                    alert("❌ " + data.message);
+                    document.getElementById('msg').innerHTML = `<p style="color:red">${data.message}</p>`;
+                    btn.innerText = "Get My Token";
+                    btn.disabled = false;
+                    return; 
+                }
+                
+                // --- SUCCESS ---
+                document.getElementById('msg').innerHTML = 
+                    `<div style="margin-top:10px">
+                        <span class="token-badge">Token #${data.token}</span>
+                        <p>${data.message}</p>
+                     </div>`;
+                
+                // Clear inputs
+                document.getElementById('name').value = "";
+                document.getElementById('phone').value = "";
+
+            } catch (error) {
+                alert("Connection Failed. Check internet/server.");
+            } finally {
+                btn.innerText = "Get My Token";
+                btn.disabled = false;
+                loadStatus();
+            }
+        }
+
+        // --- LOAD STATUS BOARD ---
+        async function loadStatus() {
+            try {
+                const res = await fetch('/api/status');
+                const data = await res.json();
+                
+                // 1. Check System Status (Active/Paused)
+                const banner = document.getElementById('closedBanner');
+                const btn = document.getElementById('regBtn');
+                
+                if (!data.is_active) {
+                    banner.style.display = 'block';
+                    btn.disabled = true;
+                    btn.innerText = "Queue Paused";
+                    btn.style.backgroundColor = "#9CA3AF";
+                } else {
+                    banner.style.display = 'none';
+                    btn.disabled = false;
+                    btn.innerText = "Get My Token";
+                    btn.style.backgroundColor = "#4F46E5";
+                }
+
+                // 2. Render Lists
+                let html = `<div class="status-header">Now Serving <span>Batch of 5</span></div><ul>`;
+                
+                // Current Batch
+                if(data.current_batch.length === 0) html += `<li style="color:#aaa; text-align:center;">Waiting for people...</li>`;
+                
+                data.current_batch.forEach(u => {
+                    const isDone = u.status === 'completed';
+                    html += `<li>
+                                <div class="user-row">
+                                    <div class="token-circle ${isDone ? '' : 'active-token'}">${u.id}</div>
+                                    <span style="${isDone ? 'color:#ccc' : ''}">${u.name}</span>
+                                </div>
+                                <span class="status-tag ${isDone ? 'tag-done' : 'tag-serving'}">
+                                    ${isDone ? 'DONE' : 'SERVING'}
+                                </span>
+                             </li>`;
+                });
+                html += `</ul>`;
+                
+                // Next Batch
+                html += `<div class="status-header" style="margin-top:20px">Up Next</div><ul>`;
+                if(data.next_batch.length === 0) html += `<li style="color:#aaa; font-size:14px;">Queue is clear</li>`;
+
+                data.next_batch.forEach(u => {
+                    html += `<li>
+                                <div class="user-row">
+                                    <div class="token-circle">${u.id}</div>
+                                    <span>${u.name}</span>
+                                </div>
+                                <span class="status-tag tag-waiting">WAITING</span>
+                             </li>`;
+                });
+                html += `</ul>`;
+
+                document.getElementById('statusBoard').innerHTML = html;
+
+            } catch (e) {
+                console.log("Polling error (Server might be restarting or offline)");
+            }
+        }
+
+        // Auto-refresh status every 5 seconds
+        setInterval(loadStatus, 5000);
+        loadStatus();
+    </script>
+</body>
+</html>
